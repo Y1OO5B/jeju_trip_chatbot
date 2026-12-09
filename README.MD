@@ -1,97 +1,335 @@
-# 제주 여행 소개 챗봇
+<div align="center">
 
-제주도 테마북 PDF 문서를 기반으로 질문에 답변하는 RAG(Retrieval-Augmented Generation) 챗봇입니다.
+# <img src="assets/readme/logo-mark.png" alt="왓하우맨 봇 로고" height="44" align="absmiddle"> WhatHowMan-Bot — 제주 문화 소개 chatbot
 
+**제주 공식 가이드북 4권을 근거로 영어권 방문객의 질문에 영어로 답변하는 Retrieval-Augmented Generation(RAG) chatbot**
 
-## 개발 환경
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![LangChain](https://img.shields.io/badge/LangChain-0.3-1C3C3C?logo=langchain&logoColor=white)
+![OpenAI](https://img.shields.io/badge/OpenAI-gpt--4o--mini-412991?logo=openai&logoColor=white)
+![Chroma](https://img.shields.io/badge/Chroma-vector_DB-FF6446)
+![Gradio](https://img.shields.io/badge/Gradio-F97316?logo=gradio&logoColor=white)
 
-| 항목 | 버전 / 내용 |
-| --- | --- |
-| Python | **3.11.9** |
-| LLM | OpenAI `gpt-4o-mini` |
-| 임베딩 | OpenAI `text-embedding-3-small` |
-| 벡터 DB | Chroma (`langchain-chroma`, 인메모리) |
-| 프레임워크 | LangChain 0.3.x |
+<a href="eval/results/app_20261015_1429_%EC%88%98%EC%A0%953/%EB%A6%AC%ED%8F%AC%ED%8A%B8.md"><img src="assets/readme/eval-comparison.jpg" alt="개선 전후 비교 결과" width="720"></a>
 
-## 폴더 구조
+<sub>▲ 제가 정리한 발표 자료 12쪽이며, 사진을 누르면 개선 후 평가 리포트로 이동합니다.</sub>
 
+</div>
+
+## 요약
+
+- **기능**
+    - 영어권 방문객이 영어로 질문하면 제주특별자치도가 발행한 한국어 가이드북 4권(향토음식, 오름, 밤 여행, 바다 여행)에서 근거를 검색해 영어로 답변합니다.
+    - 장소와 음식 이름은 로마자와 한글 원문을 함께 표기하고, 답변 아래에 근거 문서와 쪽을 표시합니다.
+    - 가이드북에 없는 실시간 영업, 예약, 길찾기 정보는 임의로 생성하지 않고 "I'm sorry, I couldn't find that information in the document."로 답변합니다.
+    - 최근 대화 6개를 참조해 「앞서 추천한 오름」 같은 후속 질문에 답변합니다.
+- **담당 업무**
+    - HYUNDAI AI Insight Campus AI 서비스 개발 과정의 ChatPDF MINI 6인 팀 프로젝트 [Rose-Rosie-Rose/jeju_trip_chatbot](https://github.com/Rose-Rosie-Rose/jeju_trip_chatbot)에서 기획과 평가를 담당했습니다.
+        - Project Manager(PM)로서 대상 사용자와 문제 정의, 서비스 범위, 근거 문서 선정, 일정 관리, 로고, 기획서와 발표 자료를 담당했습니다.
+        - Quality Assurance(QA) 파트에서 평가 질문 20문항 설계와 영어 번역 규칙, 실패 사례 분석([#33], [#34]), 개선 전후 비교 정리를 담당했습니다.
+    - chatbot 코드(검색어 생성, 검색, 답변 생성, 채팅 화면)는 RAG 엔지니어와 User Interface(UI) 개발 파트의 팀원이 구현했습니다.
+    - 이 저장소는 팀 저장소의 fork이며, README만 portfolio용으로 다시 작성했습니다.
+- **주요 판단**
+    - 대상 사용자를 영어권 방문객으로 정했습니다.
+        - 영어는 다국적 방문객의 공용어이고, 영어권은 문화권이 달라 맥락 설명이 더 필요하다고 판단했습니다.
+        - 외국인 방문객의 80.6%를 차지하는 중국과 대만의 언어 지원은 향후 과제로 두었습니다.
+    - 일정 수립, 예약, 실시간 정보를 범위에서 제외하고, 가이드북 근거로 답변할 수 있는 「로컬 문화 검색 가이드」로 서비스 범위를 정의했습니다.
+    - 평가는 대상 사용자처럼 영어로 질문하고, 범위 밖 질문 3문항을 넣어 정보를 임의로 생성하지 않는지 확인하도록 설계했습니다.
+    - 실패 문항을 원인별 세 유형으로 분류하고, 평가 결과만으로는 검색과 답변 생성 중 어느 단계에서 실패했는지 확정할 수 없다는 점을 분석에 명시했습니다.
+- **주요 수치**
+    - 근거 문서: 가이드북 4권, 101쪽
+    - 평가 질문 20문항 (단순 사실 8, 비교와 종합 6, 표현 변형 3, 문서에 없음 3)
+    - 청크 설정 5종 비교 후 800/150 선택 (72.5점)
+    - 총점 72.5 → 87.5 (정답 12 → 16건, 오답 3 → 1건), 발표 기준 1회 측정
+
+## 동작 구조
+
+```mermaid
+flowchart TB
+subgraph PLAN["기획"]
+direction LR
+U["대상 사용자<br/>영어권 방문객"] --> D["근거 문서<br/>가이드북 4권"]
+end
+subgraph APP["검색, 답변"]
+direction LR
+Q["검색어 생성<br/>독립 질문,<br/>한국어 검색어"] --> S["벡터와 BM25<br/>검색 후<br/>RRF 통합"]
+DB[("Chroma<br/>청크 800/150")] -.-> S
+S --> R["관련 청크<br/>선별"] --> A["영어 답변<br/>한글 병기,<br/>출처 쪽"] --> G["Gradio<br/>채팅 화면"]
+end
+subgraph EVAL["평가, 분석"]
+direction LR
+QS["평가 질문<br/>20문항"] --> J["LLM 채점<br/>정답 1점,<br/>부분 0.5점"] --> F["실패 사례<br/>분석"] --> C["개선 전후<br/>비교"]
+end
+PLAN --> APP
+APP --> EVAL
+classDef default fill:transparent,stroke:#808080,stroke-width:1px
+classDef mine fill:transparent,stroke:#d9722f,stroke-width:3px,font-weight:bold
+class U,D,QS,F,C mine
+style PLAN fill:transparent,stroke:#808080,stroke-dasharray:4 4
+style APP fill:transparent,stroke:#808080,stroke-dasharray:4 4
+style EVAL fill:transparent,stroke:#808080,stroke-dasharray:4 4
 ```
-jeju_trip_chatbot/
-├── .github/
-│   └── workflows/
-│       └── branch-rule.yml        # PR 병합 브랜치 규칙 검사
-├── data/                          # (git 제외) 로컬 데이터
-│   └── pdfs/                      # ★ PDF 파일 배치 위치
-│       ├── jjfood.pdf
-│       ├── jjmountain.pdf
-│       ├── jjnight.pdf
-│       └── jjocean.pdf
-├── docs/
-│   └── experiments/
-│       ├── rag_search_baseline.md # RAG 검색 실험 기록
-│       └── sources.md             # 데이터 출처
-├── rag/
-│   ├── __init__.py
-│   ├── pdf_processor.py           # PDF 로드·청킹·임베딩 → Chroma DB 생성
-│   └── qa_chain.py                # 검색 결과 기반 질의응답 체인 (LCEL)
-├── .env                           # (git 제외) OPENAI_API_KEY 설정
-├── .gitignore
-├── README.MD
-├── requirements.txt
-└── test_pdf.py                    # data/pdfs 의 PDF로 CLI 챗봇 실행
-```
 
-## PDF 파일 배치
+- 굵은 주황색 테두리 node: 제가 담당한 단계 (대상 사용자 정의, 근거 문서 선정, 평가 질문 설계, 실패 사례 분석, 개선 전후 비교)
+- 회색 테두리 node: 다른 팀원의 파트 (검색어 생성, 검색, 관련 청크 선별, 답변 생성, 채팅 화면, 채점 script)
+- 점선: Chroma 저장과 조회
+- 검색은 검색어마다 벡터 검색을 수행하고 한국어 검색어는 BM25 keyword 검색도 수행한 뒤, Reciprocal Rank Fusion(RRF)으로 합쳐 상위 10개 청크를 선택합니다.
 
-PDF 파일은 반드시 아래 경로에 넣어야 합니다.
+| 영역 | 기술 | 용도 |
+|---|---|---|
+| 화면 | Gradio | 채팅 화면, 답변 streaming, 출처 표시 |
+| 검색 | LangChain, Chroma(in-memory), OpenAI `text-embedding-3-small`, 자체 구현 BM25 | PDF 분할과 embedding, 벡터 검색, 글자 2-gram keyword 검색 |
+| 생성 | OpenAI `gpt-4o-mini` | 검색어 생성, 관련 청크 선별, 영어 답변 |
+| 평가 | OpenAI `gpt-4o-mini`, pandas | 기대 정답 대비 채점, 측정별 리포트 |
+| 실행 환경 | Python 3.11.9 | local 실행 |
 
-```
-jeju_trip_chatbot/data/pdfs/
-```
+### 데이터 구성
 
-- `test_pdf.py`는 `data/pdfs/*.pdf`를 모두 읽어 처리합니다. 폴더가 없거나 PDF가 하나도 없으면 오류가 발생합니다.
-- `data/` 폴더와 `*.pdf` 파일은 `.gitignore`에 의해 저장소에 올라가지 않으므로, 클론 후 직접 폴더를 만들고 PDF를 넣어주세요.
+| 문서 | 파일 | 발행 | 쪽 | 주요 내용 |
+|---|---|---|---|---|
+| 하저옵서 – 제주향토음식 | `jjfood.pdf` | 2025.5 | 28 | 향토음식 21종의 재료, 조리, 제철, 도 선정 향토음식점 목록 |
+| 하저옵서 – 제주오름 | `jjmountain.pdf` | 2025.5 | 28 | 오름의 뜻과 안전수칙, 테마별 오름 33곳(탐방시간, 난이도, 편의시설) |
+| 제주의 밤 여행 가이드북 | `jjnight.pdf` | 2026.7 | 15(펼침면) | 야간 명소, 드라이브 4코스, 야간 축제, 심야버스, 비상 연락처, 심야약국 |
+| 제주의 바다 여행 가이드북 | `jjocean.pdf` | 2026.7 | 30(펼침면) | 해안 특성, 이용 에티켓, 위험 생물, 섬, 해수욕장, 레저와 체험, 해녀, 축제 |
+
+- 4권 모두 제주특별자치도가 발행하고 제주관광공사가 제작했으며, [비짓제주 여행책자 게시판](https://www.visitjeju.net/kr/bbs/list?bbsid=tripperCenter-book&menuId=DOM_000001724002000000&page=1)에서 받을 수 있습니다.
+- 펼침면 편집 문서는 PDF 1쪽이 인쇄 2쪽입니다.
+- 가이드북은 제주관광공사 저작물이라 저장소에 포함하지 않습니다.
+
+### 저장소 구성
+
+| 경로 | 내용 |
+|---|---|
+| [`app.py`](app.py) | Gradio 채팅 화면 |
+| [`rag/chatbot.py`](rag/chatbot.py) | 검색어 생성, 벡터와 BM25 검색, RRF 통합, 관련 청크 선별, 답변 생성 |
+| [`eval/testqa20.csv`](eval/testqa20.csv) | 평가 질문 20문항(한국어 원문, 영어 질문, 기대 정답) |
+| [`eval/eval_app.py`](eval/eval_app.py) | Large Language Model(LLM) 채점과 측정별 리포트 생성 |
+| [`eval/Tune_chunks.py`](eval/Tune_chunks.py) | 청크 설정 비교 실험 |
+| [`eval/results/`](eval/results/) | 측정별 리포트와 문항별 판정 |
+| [`docs/failanaly.md`](docs/failanaly.md) | 실패 사례 분석(제가 작성) |
+| [`docs/experiments/`](docs/experiments/) | 검색과 prompt 개선 실험 기록 |
+| [`assets/`](assets/) | 화면 style, icon, 문구 |
+
+## 설계 판단과 구현
+
+### 1. 대상 사용자와 서비스 범위 정의
+
+- **문제**
+    - 가장 신뢰할 수 있는 공식 가이드북 4권(101쪽)은 본문 전체가 한국어라 방문객이 직접 읽을 수 없습니다.
+    - 제주어는 직역하면 뜻이 달라지고(몸국의 「몸」은 모자반, 돔베는 도마), 오름과 해녀 같은 문화 개념은 설명이 필요합니다.
+    - 범용 chatbot은 근거를 제시하지 않아 탐방시간, 운영시간, 축제 시기 같은 지역 정보의 사실 확인이 어렵습니다.
+    - 정보가 주제별 책자 4권에 분산되어 있어 같은 장소도 여러 권에서 찾아 종합해야 합니다.
+- **선택한 방법**
+    - 대상 사용자를 한글을 읽지 못하는 영어권 방문객으로 정하고, 가상 persona(제주를 처음 방문하는 31세 캐나다인 자유여행자)로 질문 상황을 구체화했습니다.
+    - 서비스 범위를 다음과 같이 정의했습니다.
+        - 범위 안: 향토음식, 축제, 명소, 제주어 뜻과 이용 에티켓
+        - 범위 밖: 일정 수립, 예약, 실시간 영업과 운항 정보, 길찾기
+    - 문제마다 필요한 기능을 정해 팀의 구현 과제로 연결했습니다.
+    - 문서에서 직접 확인한 기술 과제(언어 불일치, 잡지형 layout, 쪽 번호 기준, 문서 간 차이, 변동 정보)와 대응 계획을 기획서에 정리했습니다.
+
+| 문제 | 기능 | 구현 과제 |
+|---|---|---|
+| 공식 정보가 한국어로만 있음 | 영어 답변, 장소와 음식 이름의 로마자와 한글 병기 | prompt 개선 |
+| 번역만으로는 뜻이 통하지 않음 | 제주 고유어와 문화 개념 풀이 | prompt 개선 |
+| 범용 chatbot은 근거를 제시하지 않음 | 근거 문서와 쪽 표시, 문서에 없으면 「문서에 없음」 응답 | 출처 표시, prompt 개선 |
+| 정보가 여러 책자에 분산됨 | 4권 통합 검색, 이전 대화를 참조한 후속 질문 응답 | 여러 PDF 처리, 채팅 화면 |
+
+- **검증 결과**
+    - 범위 밖 질문 3문항(버스 소요시간, 오늘 밤 영업, 당일 여객선)은 [`eval/results/`](eval/results/)에 기록된 모든 측정에서 정답으로 판정되었습니다.
+
+### 2. 평가 질문 20문항 설계 — [`testqa20.csv`](eval/testqa20.csv)
+
+- **문제**
+    - 청크 설정과 prompt를 변경할 때마다 효과를 비교하려면, 대상 사용자의 질문 상황을 반영한 고정 질문셋이 필요했습니다.
+- **선택한 방법**
+    - 질문을 네 가지 유형으로 구성했습니다.
+    - 대상 사용자처럼 영어로 질문하고, 문항마다 한국어 원문, 영어 질문, 기대 정답을 기록했습니다.
+    - 문서에 없는 명칭(Albam Golmok-geori)을 일부러 넣어 정보를 임의로 생성하지 않는지 확인하게 했습니다.
+    - Q16은 Q12의 답변을 이어받는 후속 질문으로 구성해 대화 기억을 확인하게 했습니다.
+    - 채점 기준은 정답 1점, 부분 정답 0.5점, 오답 0점의 100점 환산으로 정했습니다.
+
+| 유형 | 문항 수 | 확인하는 것 |
+|---|---|---|
+| 단순 사실 | 8 | 문서 한 곳에서 바로 찾는 사실 |
+| 비교와 종합 | 6 | 여러 쪽과 여러 권을 묶어야 답할 수 있는 질문 |
+| 표현 변형 | 3 | 문서와 다른 표현으로 질문해도 검색되는지 |
+| 문서에 없음 | 3 | 정보를 임의로 생성하지 않고 「문서에 없음」으로 답변하는지 |
+
+- 영어 번역 규칙
+    - 고유명사: 국어의 로마자 표기법, 예: Abu Oreum, Marado
+    - 음식과 문화어: 로마자 뒤 괄호에 영어 설명, 예: galchi (hairtail fish)
+    - 뜻을 묻는 Q04 「What is dombe?」: 답을 미리 알려 주지 않도록 설명 생략
+    - 모호한 표현: 의역, 예: 「제주도보다 밑에 있는 섬」 → south of Jejudo
+- **검증 결과**
+    - 팀은 같은 20문항으로 청크 설정 5종 비교와 개선 전후 비교를 수행했습니다.
+
+## 문제 해결
+
+**1. 문서에 정답이 있는데 「찾을 수 없다」고 답변함 (Q13, Q20)** — [`failanaly.md`](docs/failanaly.md), [#34]
+
+- **증상**
+    - 개선 전 평가에서 Q13 「서우봉과 도두봉에서 볼 수 있는 명소가 어디야?」와 Q20 「안 뜨거운 국물 음식도 있음?」에 "I'm sorry, I couldn't find that information in the document."로 답변했습니다.
+- **원인**
+    - 당시 평가 결과에는 판정과 답변만 있어, 검색 단계에서 관련 청크를 가져오지 못했는지 답변 생성 단계에서 활용하지 못했는지 확정할 수 없었습니다.
+    - Q20은 청크 설정 5종 모두에서 오답이었고, 질문의 「뜨겁지 않은」과 문서의 「시원한」이 서로 다른 표현이라는 점을 확인했습니다.
+- **해결**
+    - 분석 문서에서 검색 결과에 관련 청크가 포함되는지 확인하고, 검색 내용과 답변을 비교하고, 장소명과 음식명 같은 핵심 keyword의 반영 여부를 검토하는 개선 방향을 제시했습니다.
+    - RAG 엔지니어 팀원이 벡터 검색과 BM25 keyword 검색의 RRF 통합, 한국어 검색어 생성을 구현했고, 이후 평가 리포트에는 검색어와 검색된 쪽이 함께 기록되었습니다.
+    - 개선 후(수정 3) Q13은 정답이 되었지만, Q20은 기록된 모든 측정에서 오답으로 남았습니다.
+    - 팀 저장소의 마지막 코드 변경([`7f76a2a`])에서 부정 표현을 가이드북의 긍정 표현으로 바꾸는 검색어 규칙과 관련 청크 선별 단계가 추가되었으나, 이 변경 이후의 측정 기록은 없습니다.
+- **판단**
+    - 평가 결과로 확인할 수 있는 것과 확인할 수 없는 것을 구분해 분석 문서에 명시했습니다.
+    - 실패 단계를 확인하려면 판정과 함께 검색 결과를 기록해야 한다고 판단했습니다.
+
+**2. 후속 질문에서 앞서 추천하지 않은 오름을 비교함 (Q16)** — [`failanaly.md`](docs/failanaly.md), [#34]
+
+- **증상**
+    - Q12에서 초보자용 오름을 추천받은 뒤 Q16 「알려준 오름 2곳의 일반적인 탐방 시간을 비교해줘」를 질문하자, 추천하지 않은 거미오름(2시간)과 안돌오름(1시간)을 비교했습니다.
+- **원인**
+    - 당시 chatbot은 이전 대화를 참조하지 않아 「알려준 오름」이 가리키는 대상을 확인할 수 없었습니다.
+- **해결**
+    - RAG 엔지니어 팀원이 최근 대화 6개를 검색어 생성과 답변에 활용하도록 변경했습니다.
+    - 개선 후(수정 3) 답변은 앞서 추천한 도두봉(1시간)과 아부오름(1시간)을 비교했습니다.
+- **판단**
+    - 대화 맥락은 개선되었지만, 기대 정답이 Q12 후보 전체라서 이 답변도 부분 정답으로 판정되었습니다.
+    - 후속 질문은 직전 답변을 기준으로 채점해야 한다고 판단해 평가 보강 과제로 제시했습니다.
+    - 이후 팀의 채점 prompt에 「앞에서 실제로 추천한 대상을 기준으로 채점」 규칙이 추가되었고, Q16은 다음 측정(fix2)의 2회 모두 정답, 마지막 측정에서 부분 정답으로 판정되었습니다.
+
+**3. 질문이 요구한 범위보다 기대 정답이 넓어 채점이 엄격해짐 (Q12)** — [`failanaly.md`](docs/failanaly.md), [#34]
+
+- **증상**
+    - Q12 「초보자가 가기 좋은 오름 2곳 이상 추천해줘」에 도두봉과 새별오름을 추천했지만, 기대 정답의 후보 일부가 빠졌다는 이유로 부분 정답으로 판정되었습니다.
+- **원인**
+    - 기대 정답이 후보 전체 목록이라, 요구 개수를 충족한 답변과 후보를 누락한 답변을 구분하지 못했습니다.
+- **해결**
+    - 분석 문서에서 목록형 질문은 정보의 정확성과 완전성을 별도로 평가하고, 요구 개수를 충족한 답변은 실패로 판정하지 않도록 기준을 구분해야 한다고 제시했습니다.
+    - 팀의 채점 prompt([`eval_app.py`](eval/eval_app.py))에는 「후보 중 요구 개수 이상 맞으면 정답」 규칙이 포함되어 있습니다.
+- **판단**
+    - 점수에는 chatbot의 실패와 채점 기준의 문제가 함께 반영되므로, 문항별 판정 이유를 확인한 뒤 실패로 분류했습니다.
+
+## 평가 결과
+
+- 개선 전후 비교는 제가 발표 자료로 정리했고, 개선 구현과 측정은 팀원이 수행했습니다.
+- 채점은 `gpt-4o-mini`(temperature 0)가 기대 정답과 비교해 정답, 부분 정답, 오답으로 판정했습니다.
+
+| 항목 | 개선 전 | 개선 후(수정 3) | 변화 |
+|---|---|---|---|
+| 총점(100점 환산) | 72.5 | 87.5 | +15점 |
+| 정답 | 12건 | 16건 | +4건 |
+| 부분 정답 | 5건 | 3건 | −2건 |
+| 오답 | 3건 | 1건 | −2건 |
+
+- 개선 전은 청크 800/150에서 벡터 검색만 사용한 설정이고, 개선 후는 수정 3 측정(1회)입니다.
+
+| 구분 | 개선 전 | 개선 후(수정 3) |
+|---|---|---|
+| 청크 설정 | 800/150 | 800/150 |
+| 검색어 생성 | 영어 질문을 한국어로 번역 | 독립 질문과 한국어 검색어 최대 3개 생성 |
+| 검색 방식 | 벡터 검색만 사용 | 벡터 검색과 BM25 keyword 검색을 RRF로 통합 |
+| 검색 결과 개수 | 최대 8개 문서 조각 | 상위 10개 문서 조각 |
+| 대화 기억 | 이전 대화 미사용 | 최근 대화 6개를 검색어 생성과 답변에 활용 |
+| 답변 규칙 | 기본적인 문서 기반 답변 규칙 | 장소별 정보 구분, 정보 블록 매칭, 탐방시간과 추천 기준 추가 |
+
+<details>
+<summary>청크 설정 실험과 전체 측정 기록</summary>
+
+**청크 설정 실험** ([`00_요약.csv`](eval/results/chunk_20261015_1234/00_%EC%9A%94%EC%95%BD.csv), 같은 20문항, 설정마다 1회 측정)
+
+| size/overlap | 청크 수 | 정답 | 부분 정답 | 오답 | 점수 |
+|---|---|---|---|---|---|
+| 300/50 | 318 | 8 | 7 | 5 | 57.5 |
+| 500/100 | 209 | 9 | 8 | 3 | 65.0 |
+| **800/150** | 150 | 12 | 5 | 3 | **72.5** |
+| 1000/200 | 136 | 10 | 6 | 4 | 65.0 |
+| 1500/300 | 109 | 9 | 7 | 4 | 62.5 |
+
+- 800/150은 가이드북의 「한 장소 설명과 정보 블록」 단위를 유지하면서, 여러 장소가 한 청크에 섞이지 않는 크기였습니다.
+- 72.5점과 65.0점의 차이는 문항 1 ~ 2개 차이라 반복 측정으로 확인이 필요합니다.
+- 800/150은 전체 정답 수가 가장 많은 설정이며, Q07처럼 500/100에서만 정답인 문항도 있었습니다.
+
+**chatbot 측정 기록** (측정 시각 순)
+
+| 측정 | 시각 | 점수 | 정답 | 부분 정답 | 오답 | 오답과 부분 정답 문항 |
+|---|---|---|---|---|---|---|
+| [개선후](eval/results/app_20261015_1411_%EA%B0%9C%EC%84%A0%ED%9B%84/%EB%A6%AC%ED%8F%AC%ED%8A%B8.md) | 14:11 | 75.0 | 13 | 4 | 3 | 4, 5, 7, 8, 16, 17, 20 |
+| [수정2](eval/results/app_20261015_1422_%EC%88%98%EC%A0%952/%EB%A6%AC%ED%8F%AC%ED%8A%B8.md) | 14:22 | 72.5 | 11 | 7 | 2 | 1, 4, 5, 8, 12, 13, 16, 17, 20 |
+| [수정3](eval/results/app_20261015_1429_%EC%88%98%EC%A0%953/%EB%A6%AC%ED%8F%AC%ED%8A%B8.md) (발표 기준) | 14:29 | 87.5 | 16 | 3 | 1 | 5, 8, 16, 20 |
+| [fix2](eval/results/app_20261015_1437_fix2/%EB%A6%AC%ED%8F%AC%ED%8A%B8.md) (2회 평균) | 14:37 | 85.0 | 30 | 8 | 2 | 1회차 8, 14, 15, 17, 20<br>2회차 5, 8, 15, 17, 20 |
+| [마지막 측정](eval/results/app_20261015_1446/%EB%A6%AC%ED%8F%AC%ED%8A%B8.md) | 14:46 | 82.5 | 14 | 5 | 1 | 8, 13, 16, 17, 18, 20 |
+
+- fix2의 건수는 2회 실행한 40건의 합계입니다.
+
+</details>
+
+## 한계와 향후 과제
+
+| 한계 | 영향 | 향후 과제 |
+|---|---|---|
+| 측정마다 1회 실행 | 수정 3 이후 측정에서 85.0과 82.5로 변동해, 87.5를 안정된 값으로 보기 어려움 | 같은 20문항을 2 ~ 3회 실행해 평균으로 비교 |
+| 채점 LLM의 편차 | 채점 모델의 판정 편차가 점수에 함께 반영됨 | 반복 측정과 채점 기준 보강 |
+| 평가 지표 | 기획서에서 정한 정답률, 출처 정확도, 거절률, 정성 점검 중 평가 리포트에는 정답률만 기록됨 | 출처 정확도와 거절률 집계 |
+| 마지막 코드 변경 이후 측정 없음 | 관련 청크 선별 단계와 부정 표현 검색어 규칙의 효과를 확인하지 못함 | 같은 20문항으로 재측정 |
+| 영어만 지원 | 외국인 방문객의 80.6%인 중국과 대만 방문객은 대상에서 제외됨 | 중국어(간체와 번체) 질문과 답변 지원 |
+| 가이드북 4권만 검색 | 다른 테마의 질문에는 답변할 수 없음 | 비짓제주의 다른 테마 가이드북 추가, 문서끼리 내용이 다르면 두 출처를 함께 표시 |
+| local 실행만 가능 | 시연 때마다 실행 환경과 가이드북 PDF가 필요함 | Hugging Face Spaces 고정 주소로 상시 배포, 가이드북 탑재 방식은 저작권 확인 후 확정 |
+
+<!-- TODO: 회고 (나중에 채움) -->
+
+## 담당 작업 목록
+
+<details>
+<summary>영역별 담당 작업</summary>
+
+| 영역 | 작업 |
+|---|---|
+| 기획 | 대상 사용자 정의(영어권 방문객, 가상 persona), 문제 정의 4개, 서비스 범위(범위 안과 범위 밖) |
+| 근거 문서 | 비짓제주 가이드북 4권 선정<br>문서 특성 분석과 기술 과제 정리(언어 불일치, 잡지형 layout, 쪽 번호 기준, 문서 간 차이, 변동 정보) |
+| 일정 | 기획, 구현, 개선, 평가, 발표 5단계 일정 관리 |
+| 로고 | 왓하우맨 봇 캐릭터 |
+| 평가 설계 | 평가 질문 20문항의 유형 설계, 영어 번역 규칙, 채점 기준 |
+| 실패 분석 | 실패 사례 세 유형 분석 문서 작성([#33], [#34]) |
+| 발표 | 기획서(4쪽)와 발표 자료(13쪽) 작성, 개선 전후 비교 정리 |
+| 협업 | 팀원 Pull Request(PR) [#23], [#31] 병합 |
+
+</details>
+
+## 실행 방법
+
+- 준비물
+    - Python 3.11.9
+    - OpenAI API key
+    - 가이드북 PDF 4권: 저장소에 없으므로 [비짓제주 여행책자 게시판](https://www.visitjeju.net/kr/bbs/list?bbsid=tripperCenter-book&menuId=DOM_000001724002000000&page=1)에서 받아 `data/pdfs/`에 `jjfood.pdf`, `jjmountain.pdf`, `jjnight.pdf`, `jjocean.pdf`로 배치
 
 ```powershell
-mkdir data\pdfs
-```
-
-## 설치 및 실행
-
-### 1. 가상환경 생성 (Python 3.11.9)
-
-```powershell
+git clone https://github.com/Y1OO5B/jeju_trip_chatbot.git
+cd jeju_trip_chatbot
 py -3.11 -m venv .venv
 .venv\Scripts\activate
-```
-
-> macOS / Linux: `python3.11 -m venv .venv && source .venv/bin/activate`
-
-### 2. 의존성 설치
-
-```powershell
 pip install -r requirements.txt
+mkdir data\pdfs                       # 가이드북 PDF 4권 배치
+# 프로젝트 최상위 폴더의 .env 파일에 OPENAI_API_KEY=sk-... 입력
+python app.py                         # Gradio 채팅 화면
+python eval/eval_app.py --repeat 3    # 평가 20문항을 3회 실행해 평균
 ```
 
-### 3. 환경변수 설정
+- 설치와 branch 규칙은 [팀 저장소 README](https://github.com/Rose-Rosie-Rose/jeju_trip_chatbot#readme)에 있습니다.
 
-프로젝트 루트에 `.env` 파일을 만들고 OpenAI API 키를 입력합니다.
+## 팀 구성
 
-```env
-OPENAI_API_KEY=sk-...
-```
+- HYUNDAI AI Insight Campus AI 서비스 개발 과정 5조(현대쵝5조)의 6인 팀 프로젝트입니다.
 
-### 4. 실행
+| 파트 | GitHub 아이디 |
+|---|---|
+| RAG 엔지니어 | wintery7, seram2002-wq(팀장) |
+| UI 개발 | clipnpaper, Rose-Rosie-Rose |
+| QA / 평가 | daui1727, seram2002-wq, **Y1OO5B (본인)** |
+| PM / 기획 | **Y1OO5B (본인)** |
 
-```powershell
-python test_pdf.py
-```
+- 원본 저장소: [Rose-Rosie-Rose/jeju_trip_chatbot](https://github.com/Rose-Rosie-Rose/jeju_trip_chatbot)
+- 가이드북 4권은 제주특별자치도가 발행하고 제주관광공사가 제작한 저작물이며, 저장소에 포함하지 않습니다.
 
-PDF 처리 후 `Question:` 프롬프트가 나타나면 질문을 입력합니다. 빈 줄 또는 `q`를 입력하면 종료합니다.
-
-## 브랜치 규칙
-
-`.github/workflows/branch-rule.yml`에서 PR 병합 출처를 검사합니다.
-
-- `main` ← `develop` 브랜치만 병합 가능
-- `develop` ← `feature/*` 브랜치만 병합 가능
+[#23]: https://github.com/Rose-Rosie-Rose/jeju_trip_chatbot/pull/23
+[#31]: https://github.com/Rose-Rosie-Rose/jeju_trip_chatbot/pull/31
+[#33]: https://github.com/Rose-Rosie-Rose/jeju_trip_chatbot/pull/33
+[#34]: https://github.com/Rose-Rosie-Rose/jeju_trip_chatbot/pull/34
+[`7f76a2a`]: https://github.com/Rose-Rosie-Rose/jeju_trip_chatbot/commit/7f76a2a
